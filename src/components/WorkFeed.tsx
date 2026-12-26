@@ -10,13 +10,20 @@ import {
 import { Button, buttonVariants } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { cn } from "@/lib/cn";
-import type { WorkItem, WorkItemType } from "@/lib/types";
+import type { ActivityPart, WorkItem, WorkItemType } from "@/lib/types";
 
 const TYPE_META: Record<WorkItemType, { icon: React.ReactNode; label: string }> = {
   pr: { icon: <GitPullRequest className="h-4 w-4" />, label: "Merged PR" },
   release: { icon: <Rocket className="h-4 w-4" />, label: "Release" },
   repo: { icon: <FolderGit2 className="h-4 w-4" />, label: "Project" },
   commits: { icon: <GitCommitHorizontal className="h-4 w-4" />, label: "Commits" },
+};
+
+const PART_LABELS: Record<ActivityPart, string> = {
+  merged_prs: "merged pull requests",
+  projects: "projects",
+  releases: "releases",
+  commits: "commits",
 };
 
 function timeAgo(iso: string): string {
@@ -37,6 +44,7 @@ function timeAgo(iso: string): string {
 
 export function WorkFeed({
   items,
+  failedParts = [],
   loading,
   error,
   connected,
@@ -47,6 +55,7 @@ export function WorkFeed({
   onRefresh,
 }: {
   items: WorkItem[];
+  failedParts?: ActivityPart[];
   loading: boolean;
   error: string | null;
   connected: boolean;
@@ -68,6 +77,11 @@ export function WorkFeed({
       </div>
 
       <div className="scroll-thin -mr-1 flex-1 space-y-2 overflow-y-auto pr-1">
+        {connected && !loading && !error && failedParts.length > 0 && (
+          <p role="status" className="text-sm text-muted">
+            Some activity couldn&apos;t load: {failedParts.map((part) => PART_LABELS[part]).join(", ")}. Try Refresh.
+          </p>
+        )}
         {!connected ? (
           <div className="flex flex-col items-center gap-3 bg-background px-6 py-10 text-center max-lg:h-full max-lg:justify-center">
             <div className="text-foreground">
@@ -112,7 +126,7 @@ export function WorkFeed({
               </a>
             </p>
           </div>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && failedParts.length === 0 ? (
           <div className="bg-background px-6 py-10 text-center text-sm text-faint">
             No recent activity found. Merge a PR or ship a release, then refresh.
           </div>
