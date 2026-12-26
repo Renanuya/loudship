@@ -8,7 +8,7 @@ import sampleActivity from "@/sample/activity.json";
 export const runtime = "nodejs";
 
 export async function GET() {
-  if (sampleData()) return NextResponse.json({ items: sampleActivity });
+  if (sampleData()) return NextResponse.json({ items: sampleActivity, failedParts: [] });
 
   const c = await cookies();
   const token = c.get(COOKIES.ghToken)?.value;
@@ -18,9 +18,9 @@ export async function GET() {
 
   const started = Date.now();
   try {
-    const items = await getActivity(token);
-    log("info", "github_activity", { items: items.length, ms: Date.now() - started });
-    return NextResponse.json({ items });
+    const feed = await getActivity(token);
+    log("info", "github_activity", { items: feed.items.length, ms: Date.now() - started });
+    return NextResponse.json(feed);
   } catch (e) {
     log("error", "github_activity_failed", { reason: errorKind(e), ms: Date.now() - started });
     return NextResponse.json(
