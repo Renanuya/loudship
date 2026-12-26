@@ -7,7 +7,7 @@ import { WorkFeed } from "@/components/WorkFeed";
 import { Generator } from "@/components/Generator";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { useGenerationOptions, useSettings } from "@/lib/store";
-import type { Connections, WorkItem } from "@/lib/types";
+import type { ActivityFeed, Connections, WorkItem } from "@/lib/types";
 
 /** Human-readable copy for the codes the OAuth routes redirect back with. */
 const ERRORS: Record<string, string> = {
@@ -30,6 +30,8 @@ const DISCONNECTED: Connections = {
   configured: { github: true, linkedin: false },
 };
 
+const EMPTY_FEED: ActivityFeed = { items: [], failedParts: [] };
+
 type Banner = { kind: "ok" | "err"; text: string } | null;
 
 export default function Home() {
@@ -37,7 +39,7 @@ export default function Home() {
   const { value: options, update: updateOptions } = useGenerationOptions();
 
   const [connections, setConnections] = useState<Connections | null>(null);
-  const [items, setItems] = useState<WorkItem[]>([]);
+  const [feed, setFeed] = useState<ActivityFeed>(EMPTY_FEED);
   const [loadingItems, setLoadingItems] = useState(false);
   const [itemsError, setItemsError] = useState<string | null>(null);
   const [selected, setSelected] = useState<WorkItem | null>(null);
@@ -64,14 +66,14 @@ export default function Home() {
     try {
       const res = await fetch("/api/github/activity", { cache: "no-store" });
       const data = (await res.json()) as
-        | { items: WorkItem[] }
+        | ActivityFeed
         | { error: string; message?: string };
       if (!res.ok || "error" in data) {
         const msg = "message" in data && data.message ? data.message : "Please reconnect GitHub.";
         setItemsError(msg);
-        setItems([]);
+        setFeed(EMPTY_FEED);
       } else {
-        setItems(data.items);
+        setFeed(data);
         // Keep the current selection if it still exists (refresh its object
         // reference to the latest data); otherwise fall back to the newest item.
         setSelected((prev) => {
@@ -84,7 +86,7 @@ export default function Home() {
       }
     } catch (e) {
       setItemsError(e instanceof Error ? e.message : "Network error");
-      setItems([]);
+      setFeed(EMPTY_FEED);
     } finally {
       setLoadingItems(false);
     }
@@ -125,7 +127,7 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (ghConnected) fetchActivity();
     else {
-      setItems([]);
+      setFeed(EMPTY_FEED);
       setSelected(null);
     }
   }, [ghConnected, fetchActivity]);
@@ -181,7 +183,8 @@ export default function Home() {
             <div className="flex h-full flex-col bg-surface p-4">
               <div className="h-[28rem] min-h-0 lg:h-auto lg:flex-1">
                 <WorkFeed
-                  items={items}
+                  items={feed.items}
+                  failedParts={feed.failedParts}
                   loading={connections === null || loadingItems}
                   error={itemsError}
                   connected={connections === null || ghConnected}
