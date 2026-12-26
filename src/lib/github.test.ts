@@ -22,10 +22,11 @@ it("keeps the rest of the feed when one part fails, and logs no private names", 
   });
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-  const items = await getActivity("test-token");
+  const { items, failedParts } = await getActivity("test-token");
   const lines = warn.mock.calls.map(([line]) => JSON.parse(line as string));
 
   expect(items.map((i) => i.id)).toEqual(["repo:dev/secret-repo"]);
+  expect(failedParts).toEqual(["commits", "merged_prs", "releases"]);
   expect(lines.map((l) => `${l.part} ${l.reason}`).sort()).toEqual([
     "commits http_403",
     "merged_prs ZodError",
@@ -45,7 +46,8 @@ it("asks GitHub for every part at once", async () => {
     return Response.json(url.includes("/search/issues") ? { items: [] } : []);
   });
 
-  await getActivity("test-token");
+  const { failedParts } = await getActivity("test-token");
+  expect(failedParts).toEqual([]);
 
   expect(most).toBe(3); // Pull requests, projects, and the repos that releases and commits share.
 });
@@ -58,6 +60,32 @@ it("carries on when the shared repo list fails", async () => {
   });
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-  expect(await getActivity("test-token")).toEqual([]);
+  expect(await getActivity("test-token")).toEqual({ items: [], failedParts: ["commits", "releases"] });
   expect(warn).toHaveBeenCalledTimes(2);
+});
+
+it("reports a release failure once and keeps the releases that loaded", async () => {
+  const names = ["one", "two", "three"];
+  const repos = names.map((name) => ({
+    full_name: `dev/${name}`, name, html_url: `https://github.com/dev/${name}`,
+    stargazers_count: 0, created_at: "2026-01-02T00:00:00Z",
+  }));
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/user")) return Response.json({ login: "dev", name: null, avatar_url: "" });
+    if (url.includes("/search/issues")) return Response.json({ items: [] });
+    if (url.includes("sort=pushed")) return Response.json(repos);
+    if (url.includes("/releases?")) {
+      if (!url.includes("/one/")) return new Response("", { status: 403 });
+      return Response.json([{
+        tag_name: "v1", html_url: "https://github.com/dev/one/releases/tag/v1",
+        published_at: "2026-01-04T00:00:00Z",
+      }]);
+    }
+    return Response.json([]);
+  });
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  const { items, failedParts } = await getActivity("test-token");
+  expect(items.map((i) => i.title)).toEqual(["one v1"]);
+  expect(failedParts).toEqual(["releases"]);
 });
