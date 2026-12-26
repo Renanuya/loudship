@@ -17,6 +17,13 @@ export interface WorkItem {
   meta?: string;
 }
 
+export type ActivityPart = "merged_prs" | "projects" | "releases" | "commits";
+
+export interface ActivityFeed {
+  items: WorkItem[];
+  failedParts: ActivityPart[];
+}
+
 export interface GithubConnection {
   connected: boolean;
   login?: string;
