@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { errorKind, HttpError, log } from "./log";
 import { githubCommits, githubReleases, githubRepos, githubSearch, githubUser } from "./schemas";
-import type { WorkItem } from "./types";
+import type { ActivityFeed, ActivityPart, WorkItem } from "./types";
 
 /** Minimal GitHub REST client used by the activity API route. */
 
@@ -23,12 +23,6 @@ async function gh<T>(token: string, path: string, schema: z.ZodType<T>): Promise
   return schema.parse(await res.json());
 }
 
-/** One part of the feed failed. The rest still loads, so say which part and carry on. */
-function skipped(part: string, e: unknown) {
-  log("warn", "github_part_skipped", { part, reason: errorKind(e) });
-  return null;
-}
-
 function truncate(s: string | null | undefined, n = 400): string {
   if (!s) return "";
   const clean = s.replace(/\r/g, "").trim();
@@ -44,10 +38,17 @@ export function getUser(token: string) {
 }
 
 /** Pull a unified, recent feed of the user's shipped work. */
-export async function getActivity(token: string): Promise<WorkItem[]> {
+export async function getActivity(token: string): Promise<ActivityFeed> {
   const user = await getUser(token);
   const login = user.login;
   const items: WorkItem[] = [];
+  const failedParts = new Set<ActivityPart>();
+
+  function skipped(part: ActivityPart, e: unknown) {
+    failedParts.add(part);
+    log("warn", "github_part_skipped", { part, reason: errorKind(e) });
+    return null;
+  }
 
   // Shared by the releases and commits parts.
   const pushedRepos = gh(
@@ -191,8 +192,11 @@ export async function getActivity(token: string): Promise<WorkItem[]> {
 
   // Sort newest-first, de-dupe by id, cap the feed.
   const seen = new Set<string>();
-  return items
-    .filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 40);
+  return {
+    items: items
+      .filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)))
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 40),
+    failedParts: [...failedParts].sort(),
+  };
 }
